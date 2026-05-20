@@ -7,6 +7,7 @@
   Behavior:
     - No card: keep polling for an ISO14443A card.
     - S70 card present: continuously print UID, ATQA, and SAK.
+    - AWS defaults to enabled. Edit kEnableAws below to disable it.
     - No authentication, no block reads, and no card writes are performed.
 */
 
@@ -50,7 +51,18 @@ constexpr int kPinIrq = 4;
 constexpr int kPinLed = 2;
 #endif
 
+// AWS = active wave shaping. On ST25R3916/ST25R3916B this example maps it to
+// the default overshoot/undershoot protection register values used for NFC-A.
+constexpr bool kEnableAws = true;
+
+constexpr uint8_t kAwsOnOvershootConf1 = 0x40U;
+constexpr uint8_t kAwsOnOvershootConf2 = 0x03U;
+constexpr uint8_t kAwsOnUndershootConf1 = 0x40U;
+constexpr uint8_t kAwsOnUndershootConf2 = 0x03U;
+constexpr uint8_t kAwsOffRegisterValue = 0x00U;
+
 constexpr unsigned long kNoCardMessageIntervalMs = 2000UL;
+constexpr unsigned long kPollDelayMs = 150UL;
 
 SPIClass gSpi(kSpiBus);
 RfalRfST25R3916Class gReader(&gSpi, kPinSs, kPinIrq);
@@ -80,69 +92,166 @@ void printBytesInline(const uint8_t *buf, size_t len)
   }
 }
 
-void printS70Card(const rfalNfcDevice *device)
+void printHexByte(uint8_t value)
+{
+  if (value < 0x10U) {
+    Serial.print('0');
+  }
+  Serial.print(value, HEX);
+}
+
+ReturnCode writeAwsRegister(uint8_t reg, uint8_t value, const char *name, bool verbose)
+{
+  ReturnCode err = gReader.st25r3916WriteRegister(reg, value);
+  if (err != ERR_NONE) {
+    if (verbose) {
+      Serial.print(name);
+      Serial.print(" write failed: ");
+      Serial.println((int)err);
+    }
+    return err;
+  }
+
+  uint8_t readback = 0U;
+  err = gReader.st25r3916ReadRegister(reg, &readback);
+  if (err != ERR_NONE) {
+    if (verbose) {
+      Serial.print(name);
+      Serial.print(" readback failed: ");
+      Serial.println((int)err);
+    }
+    return err;
+  }
+
+  if (verbose) {
+    Serial.print("  ");
+    Serial.print(name);
+    Serial.print(" = 0x");
+    printHexByte(value);
+    Serial.print(" readback 0x");
+    printHexByte(readback);
+    Serial.println();
+  }
+
+  return (readback == value) ? ERR_NONE : ERR_IO;
+}
+
+ReturnCode applyAwsConfig(bool verbose)
+{
+  struct AwsRegisterSetting {
+    uint8_t reg;
+    uint8_t value;
+    const char *name;
+  };
+
+  const AwsRegisterSetting settings[] = {
+    { ST25R3916_REG_OVERSHOOT_CONF1,  kEnableAws ? kAwsOnOvershootConf1 : kAwsOffRegisterValue, "OVERSHOOT_CONF1" },
+    { ST25R3916_REG_OVERSHOOT_CONF2,  kEnableAws ? kAwsOnOvershootConf2 : kAwsOffRegisterValue, "OVERSHOOT_CONF2" },
+    { ST25R3916_REG_UNDERSHOOT_CONF1, kEnableAws ? kAwsOnUndershootConf1 : kAwsOffRegisterValue, "UNDERSHOOT_CONF1" },
+    { ST25R3916_REG_UNDERSHOOT_CONF2, kEnableAws ? kAwsOnUndershootConf2 : kAwsOffRegisterValue, "UNDERSHOOT_CONF2" },
+  };
+
+  if (verbose) {
+    Serial.print("AWS active wave shaping: ");
+    Serial.println(kEnableAws ? "ON" : "OFF");
+  }
+
+  for (size_t i = 0; i < (sizeof(settings) / sizeof(settings[0])); i++) {
+    const ReturnCode err = writeAwsRegister(settings[i].reg, settings[i].value, settings[i].name, verbose);
+    if (err != ERR_NONE) {
+      return err;
+    }
+  }
+
+  return ERR_NONE;
+}
+
+bool isLikelyS70(const rfalNfcaListenDevice &device)
+{
+  return (device.sensRes.anticollisionInfo == 0x02U) &&
+         (device.sensRes.platformInfo == 0x00U) &&
+         (device.selRes.sak == 0x18U);
+}
+
+void printS70Card(const rfalNfcaListenDevice &device)
 {
   const uint8_t atqa[2] = {
-    device->dev.nfca.sensRes.anticollisionInfo,
-    device->dev.nfca.sensRes.platformInfo
+    device.sensRes.anticollisionInfo,
+    device.sensRes.platformInfo
   };
 
   Serial.print("S70 UID: ");
-  printBytesInline(device->nfcid, device->nfcidLen);
+  printBytesInline(device.nfcId1, device.nfcId1Len);
   Serial.print("  ATQA: ");
   printBytesInline(atqa, sizeof(atqa));
   Serial.print("  SAK: ");
-  if (device->dev.nfca.selRes.sak < 0x10U) {
-    Serial.print('0');
-  }
-  Serial.println(device->dev.nfca.selRes.sak, HEX);
+  printHexByte(device.selRes.sak);
+  Serial.println();
 }
 
-void deactivateAndRestart()
+void printNonS70Card(const rfalNfcaListenDevice &device)
 {
-  const ReturnCode err = gNfc.rfalNfcDeactivate(true);
+  const uint8_t atqa[2] = {
+    device.sensRes.anticollisionInfo,
+    device.sensRes.platformInfo
+  };
+
+  Serial.print("ISO14443A card is not S70/MIFARE Classic 4K. UID: ");
+  printBytesInline(device.nfcId1, device.nfcId1Len);
+  Serial.print("  ATQA: ");
+  printBytesInline(atqa, sizeof(atqa));
+  Serial.print("  SAK: ");
+  printHexByte(device.selRes.sak);
+  Serial.println();
+}
+
+ReturnCode pollNfcaOnce(rfalNfcaListenDevice *device)
+{
+  if (device == NULL) {
+    return ERR_PARAM;
+  }
+
+  *device = {};
+
+  ReturnCode err = gNfc.rfalNfcaPollerInitialize();
   if (err != ERR_NONE) {
-    Serial.print("Deactivate failed: ");
-    Serial.println((int)err);
-  }
-}
-
-void onNfcStateChange(rfalNfcState state)
-{
-  if (state == RFAL_NFC_STATE_START_DISCOVERY) {
-    digitalWrite(kPinLed, LOW);
-    return;
+    gReader.rfalFieldOff();
+    return err;
   }
 
-  if (state != RFAL_NFC_STATE_ACTIVATED) {
-    return;
+  err = applyAwsConfig(false);
+  if (err != ERR_NONE) {
+    gReader.rfalFieldOff();
+    return err;
   }
 
-  rfalNfcDevice *device = NULL;
-  if ((gNfc.rfalNfcGetActiveDevice(&device) != ERR_NONE) || (device == NULL)) {
-    Serial.println("Activated card, but failed to fetch card details.");
-    deactivateAndRestart();
-    return;
+  err = gReader.rfalFieldOnAndStartGT();
+  if (err != ERR_NONE) {
+    gReader.rfalFieldOff();
+    return err;
   }
 
-  if (!RfalMf1Class::isNfcaDevice(device)) {
-    Serial.println("Non-ISO14443A card detected. Ignored.");
-    deactivateAndRestart();
-    return;
+  rfalNfcaSensRes sensRes = {};
+  err = gNfc.rfalNfcaPollerTechnologyDetection(RFAL_COMPLIANCE_MODE_ISO, &sensRes);
+  if (err != ERR_NONE) {
+    gReader.rfalFieldOff();
+    return err;
   }
 
-  if (!RfalMf1Class::isLikelyClassic4K(device)) {
-    Serial.print("ISO14443A card is not S70/MIFARE Classic 4K. UID: ");
-    printBytesInline(device->nfcid, device->nfcidLen);
-    Serial.println();
-    deactivateAndRestart();
-    return;
+  device->sensRes = sensRes;
+
+  uint8_t devCnt = 0U;
+  err = gNfc.rfalNfcaPollerFullCollisionResolution(RFAL_COMPLIANCE_MODE_ISO, 1U, device, &devCnt);
+  if (err == ERR_NONE) {
+    if (devCnt == 0U) {
+      err = ERR_TIMEOUT;
+    } else {
+      gNfc.rfalNfcaPollerSleep();
+    }
   }
 
-  digitalWrite(kPinLed, HIGH);
-  gLastCardPrintMs = millis();
-  printS70Card(device);
-  deactivateAndRestart();
+  gReader.rfalFieldOff();
+  return err;
 }
 
 void printStartupPins()
@@ -161,6 +270,8 @@ void printStartupPins()
   Serial.print(kPinIrq);
   Serial.print(" LED=");
   Serial.println(kPinLed);
+  Serial.print("AWS=");
+  Serial.println(kEnableAws ? "ON" : "OFF");
   Serial.println("No card writes are performed.");
   Serial.println("Searching for a MIFARE One S70 / MIFARE Classic 4K card...");
 }
@@ -190,16 +301,9 @@ void setup()
     }
   }
 
-  rfalNfcDiscoverParam discover = {};
-  discover.compMode = RFAL_COMPLIANCE_MODE_NFC;
-  discover.devLimit = 1U;
-  discover.techs2Find = RFAL_NFC_POLL_TECH_A;
-  discover.totalDuration = 500U;
-  discover.notifyCb = onNfcStateChange;
-
-  err = gNfc.rfalNfcDiscover(&discover);
+  err = applyAwsConfig(true);
   if (err != ERR_NONE) {
-    Serial.print("rfalNfcDiscover failed: ");
+    Serial.print("AWS register setup failed: ");
     Serial.println((int)err);
     while (true) {
       delay(250);
@@ -209,12 +313,34 @@ void setup()
 
 void loop()
 {
-  gNfc.rfalNfcWorker();
+  rfalNfcaListenDevice device = {};
+  const ReturnCode err = pollNfcaOnce(&device);
 
   const unsigned long now = millis();
-  if (((now - gLastCardPrintMs) > kNoCardMessageIntervalMs) &&
-      ((now - gLastNoCardMessageMs) > kNoCardMessageIntervalMs)) {
-    gLastNoCardMessageMs = now;
-    Serial.println("Searching for S70 card...");
+
+  if (err == ERR_NONE) {
+    digitalWrite(kPinLed, HIGH);
+    gLastCardPrintMs = now;
+    if (isLikelyS70(device)) {
+      printS70Card(device);
+    } else if ((now - gLastNoCardMessageMs) > kNoCardMessageIntervalMs) {
+      gLastNoCardMessageMs = now;
+      printNonS70Card(device);
+    }
+  } else {
+    digitalWrite(kPinLed, LOW);
+    if ((err != ERR_TIMEOUT) && ((now - gLastNoCardMessageMs) > kNoCardMessageIntervalMs)) {
+      Serial.print("Poll failed: ");
+      Serial.println((int)err);
+      gLastNoCardMessageMs = now;
+    }
+
+    if (((now - gLastCardPrintMs) > kNoCardMessageIntervalMs) &&
+        ((now - gLastNoCardMessageMs) > kNoCardMessageIntervalMs)) {
+      gLastNoCardMessageMs = now;
+      Serial.println("Searching for S70 card...");
+    }
   }
+
+  delay(kPollDelayMs);
 }

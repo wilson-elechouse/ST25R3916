@@ -211,5 +211,7 @@
 - SPI wiring: `SCK=GPIO2`, `MISO=GPIO10`, `MOSI=GPIO3`, `SS=GPIO7`, `IRQ=GPIO6`
 - Optional LED default for C3 examples: `GPIO12`
 - `ESP32_SPI_s70_uid_loop`: compiled, uploaded, and continuously printed the S70 card ID while the card stayed on the reader
+- AWS switch default: `ON` via `kEnableAws=true`
+- AWS register readback: `OVERSHOOT_CONF1=0x40`, `OVERSHOOT_CONF2=0x03`, `UNDERSHOOT_CONF1=0x40`, `UNDERSHOOT_CONF2=0x03`
 - Observed repeated output: `S70 UID: 3B 58 C0 38  ATQA: 02 00  SAK: 18`
 - The example performs no authentication, no block reads, and no card writes

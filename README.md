@@ -86,7 +86,7 @@ ESP32-C3 default:
 - `ESP32_SPI_card_profile`
   - One-shot card profiling for protocol/subtype/NDEF visibility.
 - `ESP32_SPI_s70_uid_loop`
-  - Simple S70 UID polling loop over SPI. No card writes are performed; validated on ESP32-C3 with an ST25R3916B reader board.
+  - Simple S70 UID polling loop over SPI. No card writes are performed; validated on ESP32-C3 with an ST25R3916B reader board. The sketch exposes `kEnableAws` near the top; it defaults to `true` and applies ST25R3916/ST25R3916B active wave shaping through the overshoot/undershoot protection registers.
 - `ESP32_SPI_iso14443b_ndef_write_test`
   - Safe `ISO14443-4B / Type 4B` NDEF write/read/restore test over SPI, hardware-validated on a writable `ISO14443B` card.
 - `ESP32_SPI_icode_slix2_read_write_test`
