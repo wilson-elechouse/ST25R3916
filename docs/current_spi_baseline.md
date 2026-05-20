@@ -53,6 +53,7 @@
 - `ESP32_SPI_scan_14443AB_15693`
 - `ESP32_SPI_polling_hotplug`
 - `ESP32_SPI_card_profile`
+- `ESP32_SPI_s70_uid_loop`
 - `ESP32_SPI_iso14443b_ndef_write_test`
 - `ESP32_SPI_icode_slix2_read_write_test`
 - `ESP32_SPI_ndef_write_read_restore`
@@ -197,3 +198,18 @@
 - `ESP32_SPI_mf1_s70_sector_range_dump`: sectors `1-2` authenticated and read successfully with default Key A
 - Sector dump data blocks read successfully: `4`, `5`, `6`, `8`, `9`, `10`
 - Trailer blocks skipped as intended: `7`, `11`
+
+## ESP32-C3 ST25R3916B S70 UID loop validation snapshot
+
+- Date: `2026-05-20`
+- Board: `ESP32-C3` hardware using the official generic Arduino target
+- Upload port: `COM8`
+- Arduino target: `esp32:esp32:esp32c3`
+- Arduino-ESP32 core: `3.3.8`
+- Board option used for validation: `FlashMode=dio`
+- Reader board used in this validation run: ST25R3916B
+- SPI wiring: `SCK=GPIO2`, `MISO=GPIO10`, `MOSI=GPIO3`, `SS=GPIO7`, `IRQ=GPIO6`
+- Optional LED default for C3 examples: `GPIO12`
+- `ESP32_SPI_s70_uid_loop`: compiled, uploaded, and continuously printed the S70 card ID while the card stayed on the reader
+- Observed repeated output: `S70 UID: 3B 58 C0 38  ATQA: 02 00  SAK: 18`
+- The example performs no authentication, no block reads, and no card writes
