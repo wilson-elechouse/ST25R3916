@@ -44,7 +44,22 @@ ESP32-C3 SPI:
 - `MOSI` -> `GPIO3`
 - `SS` -> `GPIO7`
 - `IRQ` -> `GPIO6`
-- `LED` -> `GPIO12` (optional)
+- `LED` -> `GPIO13` / `D5` (optional for `ESP32_SPI_scan_14443A_led`)
+
+LuatOS ESP32-C3 SPI wiring for `ESP32_SPI_scan_14443A_led`:
+
+| ST25R3916 module pin | LuatOS ESP32-C3 pin |
+| --- | --- |
+| `VCC` / `3V3` | `3V3` |
+| `GND` | `GND` |
+| `SCK` | `GPIO2` |
+| `MISO` / `SDO` | `GPIO10` |
+| `MOSI` / `SDI` | `GPIO3` |
+| `SS` / `CS` | `GPIO7` |
+| `IRQ` | `GPIO6` |
+| optional LED | `GPIO13` / `D5` |
+
+`D4` / `GPIO12` and `D5` / `GPIO13` are both active-high LEDs on the LuatOS ESP32-C3 board. This example uses `D5` / `GPIO13`; keep the ESP32-C3 board option at `FlashMode=dio` because LuatOS notes `IO12` / `IO13` are QIO flash-signal multiplexed pins.
 
 ESP32-C3 I2C:
 
@@ -68,6 +83,10 @@ SPI examples under `examples/SPI/`:
 - `ESP32_SPI_mf1_s70_read_write_test`
 - `ESP32_SPI_mf1_s70_sector_range_dump`
 - `ESP32_SPI_mf1_s70_serial_tool`
+- `ESP32_SPI_low_power_wakeup`
+- `ESP32_SPI_low_power_irq_uid`
+- `ESP32_SPI_power_profile`
+- `ESP32_SPI_card_current_profile`
 
 I2C examples under `examples/I2C/`:
 
@@ -97,6 +116,9 @@ I2C examples under `examples/I2C/`:
 - `ESP32_SPI_card_profile`, `ESP32_SPI_mf1_s70_read_write_test`, and `ESP32_SPI_mf1_s70_sector_range_dump` are also hardware-validated on `ESP32-C3` with an ST25R3916 SPI board and a `MIFARE One S70 / MIFARE Classic 4K` card.
 - `ESP32_SPI_s70_uid_loop` is hardware-validated on `ESP32-C3` with an ST25R3916B SPI board and a `MIFARE One S70 / MIFARE Classic 4K` card.
 - `ESP32_SPI_s70_uid_loop` exposes `kEnableAws` near the top of the sketch. It defaults to `true` and applies ST25R3916/ST25R3916B active wave shaping through the overshoot/undershoot protection registers.
+- `ESP32_SPI_low_power_wakeup` arms ST25R3916/ST25R3916B autonomous Wake-up mode and wakes an ESP32-S3 from deep sleep through the reader `IRQ` pin.
+- `ESP32_SPI_low_power_irq_uid` keeps the serial console active for test visibility, waits for the ST25R3916/ST25R3916B Wake-up `IRQ`, then reads one ISO14443A UID and turns the RF field off.
+- `ESP32_SPI_power_profile` and `ESP32_SPI_card_current_profile` are measurement helpers for module-level power-current characterization. Their serial commands intentionally use different letters.
 - `ESP32_I2C_probe_chip`, `ESP32_I2C_scan_14443A`, `ESP32_I2C_scan_14443AB_15693`, `ESP32_I2C_t2t_write_read_test` (safe rejection path on a `MIFARE Classic` card), `ESP32_I2C_mf1_s70_read_write_test` in default read/auth mode, `ESP32_I2C_mf1_s70_sector_range_dump`, `ESP32_I2C_mf1_s70_serial_tool`, `ESP32_I2C_icode_slix2_read_write_test`, and `ESP32_I2C_iso14443b_ndef_write_test` are hardware-validated on `ESP32 Dev Module`.
 - `ESP32_I2C_probe_chip` and `ESP32_I2C_mf1_s70_read_write_test` read/auth mode are also hardware-validated on `ESP32-C3` with an ST25R3916 I2C board and an S70 card.
 - `ESP32_I2C_card_profile`, `ESP32_I2C_scan_14443AB_15693`, `ESP32_I2C_icode_slix2_read_write_test`, and `ESP32_I2C_ndef_write_read_restore` are also hardware-validated on `ESP32-C3` with the same ST25R3916 I2C board and an `NXP ICODE SLIX2` / `ISO15693` card.

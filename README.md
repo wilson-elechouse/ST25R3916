@@ -73,12 +73,27 @@ ESP32-C3 default:
 - `MOSI` -> `GPIO3`
 - `SS` -> `GPIO7`
 - `IRQ` -> `GPIO6`
-- `LED` -> `GPIO12` (optional status LED)
+- `LED` -> `GPIO13` / `D5` (optional status LED for `ESP32_SPI_scan_14443A_led`)
+
+LuatOS ESP32-C3 SPI wiring for `ESP32_SPI_scan_14443A_led`:
+
+| ST25R3916 module pin | LuatOS ESP32-C3 pin |
+| --- | --- |
+| `VCC` / `3V3` | `3V3` |
+| `GND` | `GND` |
+| `SCK` | `GPIO2` |
+| `MISO` / `SDO` | `GPIO10` |
+| `MOSI` / `SDI` | `GPIO3` |
+| `SS` / `CS` | `GPIO7` |
+| `IRQ` | `GPIO6` |
+| optional LED | `GPIO13` / `D5` |
+
+`D4` / `GPIO12` and `D5` / `GPIO13` are both active-high LEDs on the LuatOS ESP32-C3 board. This example uses `D5` / `GPIO13`; keep the ESP32-C3 board option at `FlashMode=dio` because LuatOS notes `IO12` / `IO13` are QIO flash-signal multiplexed pins.
 
 ### Current SPI examples
 
 - `ESP32_SPI_scan_14443A_led`
-  - ISO14443A-only continuous polling test. Prints the UID repeatedly while a card is present and blinks `GPIO2` / D2.
+  - ISO14443A-only continuous polling test. Prints the UID repeatedly while a card is present and blinks `GPIO2` / D2 on classic ESP32 or `GPIO13` / D5 on ESP32-C3.
 - `ESP32_SPI_scan_14443AB_15693`
   - Multi-protocol discovery baseline for A/B/V. Rerun on ESP32-C3 with an `ISO15693` card.
 - `ESP32_SPI_polling_hotplug`
@@ -99,6 +114,14 @@ ESP32-C3 default:
   - Read-only dump across a sector range with trailer skipping, hardware-validated on ESP32-C3.
 - `ESP32_SPI_mf1_s70_serial_tool`
   - Interactive serial tool for read-only MF1 block/sector dump and export.
+- `ESP32_SPI_low_power_wakeup`
+  - ST25R3916/ST25R3916B autonomous Wake-up mode example. The reader asserts `IRQ` when a card approaches and wakes an ESP32-S3 from deep sleep.
+- `ESP32_SPI_low_power_irq_uid`
+  - Product-style low-power flow: arm ST25R3916/ST25R3916B hardware Wake-up, use `IRQ` to notify the host, then actively read one ISO14443A UID and turn the RF field off.
+- `ESP32_SPI_power_profile`
+  - Serial-command power-state test for measuring ST power-down, ready, hardware Wake-up, and RF-field current scenes.
+- `ESP32_SPI_card_current_profile`
+  - Serial-command card-current test for no-card polling, repeated UID transactions, card-present average current, and peak-current capture.
   Path: `ST25R3916_ELECHOUSE/examples/SPI/`
 
 ### Default I2C wiring

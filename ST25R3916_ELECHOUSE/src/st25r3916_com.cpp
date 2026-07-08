@@ -111,6 +111,53 @@ ReturnCode i2cRequestBytesChecked(TwoWire *wire, uint8_t address, uint8_t *buf, 
   return ERR_NONE;
 }
 
+#if ST25R3916_FORCE_SOFT_SPI
+void softSpiBegin(int csPin)
+{
+  pinMode(csPin, OUTPUT);
+  digitalWrite(csPin, HIGH);
+  pinMode(ST25R3916_DEFAULT_SPI_SCK_PIN, OUTPUT);
+  digitalWrite(ST25R3916_DEFAULT_SPI_SCK_PIN, LOW);
+  pinMode(ST25R3916_DEFAULT_SPI_MOSI_PIN, OUTPUT);
+  digitalWrite(ST25R3916_DEFAULT_SPI_MOSI_PIN, LOW);
+  pinMode(ST25R3916_DEFAULT_SPI_MISO_PIN, INPUT);
+}
+
+uint8_t softSpiTransferByte(uint8_t value)
+{
+  uint8_t rx = 0U;
+
+  for (uint8_t mask = 0x80U; mask != 0U; mask >>= 1U) {
+    digitalWrite(ST25R3916_DEFAULT_SPI_SCK_PIN, HIGH);
+    digitalWrite(ST25R3916_DEFAULT_SPI_MOSI_PIN, ((value & mask) != 0U) ? HIGH : LOW);
+    delayMicroseconds(ST25R3916_SOFT_SPI_DELAY_US);
+
+    digitalWrite(ST25R3916_DEFAULT_SPI_SCK_PIN, LOW);
+    rx <<= 1U;
+    if (digitalRead(ST25R3916_DEFAULT_SPI_MISO_PIN) == HIGH) {
+      rx |= 0x01U;
+    }
+    delayMicroseconds(ST25R3916_SOFT_SPI_DELAY_US);
+  }
+
+  return rx;
+}
+
+void softSpiWriteBytes(const uint8_t *values, uint16_t length)
+{
+  for (uint16_t i = 0U; i < length; i++) {
+    softSpiTransferByte(values[i]);
+  }
+}
+
+void softSpiReadBytes(uint8_t *values, uint16_t length)
+{
+  for (uint16_t i = 0U; i < length; i++) {
+    values[i] = softSpiTransferByte(0x00U);
+  }
+}
+#endif
+
 } // namespace
 
 
@@ -144,6 +191,16 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadMultipleRegisters(uint8_t reg, uin
   if (length > 0U) {
     bus_busy = true;
     if (!i2c_enabled) {
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      if ((reg & ST25R3916_SPACE_B) != 0U) {
+        softSpiTransferByte(ST25R3916_CMD_SPACE_B_ACCESS);
+      }
+      softSpiTransferByte((uint8_t)((reg & ~ST25R3916_SPACE_B) | ST25R3916_READ_MODE));
+      softSpiReadBytes(values, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -159,6 +216,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadMultipleRegisters(uint8_t reg, uin
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -221,6 +279,16 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteMultipleRegisters(uint8_t reg, co
       if (values != NULL) {
         (void)memcpy(tx, values, length);
       }
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      if ((reg & ST25R3916_SPACE_B) != 0U) {
+        softSpiTransferByte(ST25R3916_CMD_SPACE_B_ACCESS);
+      }
+      softSpiTransferByte((uint8_t)((reg & ~ST25R3916_SPACE_B) | ST25R3916_WRITE_MODE));
+      softSpiWriteBytes(tx, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -236,6 +304,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteMultipleRegisters(uint8_t reg, co
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -297,6 +366,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteFifo(const uint8_t *values, uint1
       if (values != NULL) {
         (void)memcpy(tx, values, length);
       }
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_FIFO_LOAD);
+      softSpiWriteBytes(tx, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -307,6 +383,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteFifo(const uint8_t *values, uint1
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -352,6 +429,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadFifo(uint8_t *buf, uint16_t length
   if (length > 0U) {
     bus_busy = true;
     if (!i2c_enabled) {
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_FIFO_READ);
+      softSpiReadBytes(buf, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -362,6 +446,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadFifo(uint8_t *buf, uint16_t length
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -412,6 +497,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMem(const uint8_t *values, uint
       if (values != NULL) {
         (void)memcpy(tx, values, length);
       }
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_PT_A_CONFIG_LOAD);
+      softSpiWriteBytes(tx, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -422,6 +514,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMem(const uint8_t *values, uint
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -473,6 +566,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadPTMem(uint8_t *values, uint16_t le
     bus_busy = true;
 
     if (!i2c_enabled) {
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_PT_MEM_READ);
+      softSpiReadBytes(tmp, (uint16_t)(ST25R3916_REG_LEN + length));
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -483,6 +583,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadPTMem(uint8_t *values, uint16_t le
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -536,6 +637,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMemF(const uint8_t *values, uin
       if (values != NULL) {
         (void)memcpy(tx, values, length);
       }
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_PT_F_CONFIG_LOAD);
+      softSpiWriteBytes(tx, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -546,6 +654,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMemF(const uint8_t *values, uin
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -600,6 +709,13 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMemTSN(const uint8_t *values, u
       if (values != NULL) {
         (void)memcpy(tx, values, length);
       }
+#if ST25R3916_FORCE_SOFT_SPI
+      softSpiBegin(cs_pin);
+      digitalWrite(cs_pin, LOW);
+      softSpiTransferByte(ST25R3916_PT_TSN_DATA_LOAD);
+      softSpiWriteBytes(tx, length);
+      digitalWrite(cs_pin, HIGH);
+#else
       /* Setting Transaction Parameters */
       dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
       digitalWrite(cs_pin, LOW);
@@ -610,6 +726,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WritePTMemTSN(const uint8_t *values, u
 
       digitalWrite(cs_pin, HIGH);
       dev_spi->endTransaction();
+#endif
     } else {
       ReturnCode err = ERR_NONE;
 
@@ -650,6 +767,12 @@ ReturnCode RfalRfST25R3916Class::st25r3916ExecuteCommand(uint8_t cmd)
 
   bus_busy = true;
   if (!i2c_enabled) {
+#if ST25R3916_FORCE_SOFT_SPI
+    softSpiBegin(cs_pin);
+    digitalWrite(cs_pin, LOW);
+    softSpiTransferByte((uint8_t)(cmd | ST25R3916_CMD_MODE));
+    digitalWrite(cs_pin, HIGH);
+#else
     /* Setting Transaction Parameters */
     dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
     digitalWrite(cs_pin, LOW);
@@ -658,6 +781,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916ExecuteCommand(uint8_t cmd)
 
     digitalWrite(cs_pin, HIGH);
     dev_spi->endTransaction();
+#endif
   } else {
     ReturnCode err = ERR_NONE;
 
@@ -695,6 +819,14 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadTestRegister(uint8_t reg, uint8_t 
 
   bus_busy = true;
   if (!i2c_enabled) {
+#if ST25R3916_FORCE_SOFT_SPI
+    softSpiBegin(cs_pin);
+    digitalWrite(cs_pin, LOW);
+    softSpiTransferByte(ST25R3916_CMD_TEST_ACCESS);
+    softSpiTransferByte((uint8_t)(reg | ST25R3916_READ_MODE));
+    softSpiReadBytes(val, ST25R3916_REG_LEN);
+    digitalWrite(cs_pin, HIGH);
+#else
     /* Setting Transaction Parameters */
     dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
     digitalWrite(cs_pin, LOW);
@@ -706,6 +838,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916ReadTestRegister(uint8_t reg, uint8_t 
 
     digitalWrite(cs_pin, HIGH);
     dev_spi->endTransaction();
+#endif
   } else {
     ReturnCode err = ERR_NONE;
 
@@ -748,6 +881,14 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteTestRegister(uint8_t reg, uint8_t
 
   if (!i2c_enabled) {
     uint8_t value = val;               /* MISRA 17.8: use intermediate variable */
+#if ST25R3916_FORCE_SOFT_SPI
+    softSpiBegin(cs_pin);
+    digitalWrite(cs_pin, LOW);
+    softSpiTransferByte(ST25R3916_CMD_TEST_ACCESS);
+    softSpiTransferByte((uint8_t)(reg | ST25R3916_WRITE_MODE));
+    softSpiWriteBytes(&value, ST25R3916_REG_LEN);
+    digitalWrite(cs_pin, HIGH);
+#else
     /* Setting Transaction Parameters */
     dev_spi->beginTransaction(SPISettings(spi_speed, MSBFIRST, SPI_MODE1));
     digitalWrite(cs_pin, LOW);
@@ -760,6 +901,7 @@ ReturnCode RfalRfST25R3916Class::st25r3916WriteTestRegister(uint8_t reg, uint8_t
 
     digitalWrite(cs_pin, HIGH);
     dev_spi->endTransaction();
+#endif
   } else {
     ReturnCode err = ERR_NONE;
 

@@ -113,6 +113,23 @@
 #define ST25R3916_DEFAULT_SPI_FREQUENCY 5000000UL
 #endif
 
+/*
+ * ESP32-S3 native USB test boards in this workspace have shown blocking
+ * Arduino SPI.transfer() behavior on the default pins. Keep the RFAL API
+ * unchanged, but bit-bang the SPI register/FIFO transport on S3 by default.
+ */
+#ifndef ST25R3916_FORCE_SOFT_SPI
+#if ST25R3916_TARGET_ESP32S3
+#define ST25R3916_FORCE_SOFT_SPI 1
+#else
+#define ST25R3916_FORCE_SOFT_SPI 0
+#endif
+#endif
+
+#ifndef ST25R3916_SOFT_SPI_DELAY_US
+#define ST25R3916_SOFT_SPI_DELAY_US 1U
+#endif
+
 /* SPI-path: keep IRQ drain bounded if the line stays asserted unexpectedly. */
 #ifndef ST25R3916_IRQ_READ_GUARD_LIMIT
 #define ST25R3916_IRQ_READ_GUARD_LIMIT 32U

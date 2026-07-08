@@ -176,6 +176,7 @@ typedef struct {
   rfalTimers              tmr;       /*!< RFAL's Software timers                        */
   rfalCallbacks           callbacks; /*!< RFAL's callbacks                              */
 
+  rfalLm                  Lm;        /*!< RFAL's listen mode management                 */
   rfalWum                 wum;       /*!< RFAL's Wake-up mode management                */
   rfalNfcfWorkingData     nfcfData;  /*!< RFAL's working data when supporting NFC-F     */
   rfalNfcvWorkingData     nfcvData;  /*!< RFAL's working data when performing NFC-V     */
@@ -417,6 +418,7 @@ class RfalRfST25R3916Class : public RfalRfClass {
     ReturnCode rfalStartTransceive(const rfalTransceiveContext *ctx);
     rfalTransceiveState rfalGetTransceiveState(void);
     ReturnCode rfalGetTransceiveStatus(void);
+    ReturnCode rfalRunListenModeWorker(void);
     bool rfalIsTransceiveInTx(void);
     bool rfalIsTransceiveInRx(void);
     ReturnCode rfalGetTransceiveRSSI(uint16_t *rssi);

@@ -1,10 +1,10 @@
 /*
   Example: ESP32_SPI_scan_14443A_led
   Bus: SPI
-  Default wiring: ESP32 SCK=18/MISO=19/MOSI=23/SS=5; ESP32-S3 SCK=12/MISO=13/MOSI=11/SS=10; ESP32-C3 SCK=2/MISO=10/MOSI=3/SS=7; IRQ=4 (ESP32/S3) or GPIO6 (C3); LED=2 (ESP32/S3) or GPIO12 (C3, optional)
+  Default wiring: ESP32 SCK=18/MISO=19/MOSI=23/SS=5; ESP32-S3 SCK=12/MISO=13/MOSI=11/SS=10; ESP32-C3 SCK=2/MISO=10/MOSI=3/SS=7; IRQ=4 (ESP32/S3) or GPIO6 (C3); LED=2 (ESP32/S3) or D5/GPIO13 (C3, optional)
   Cards: ISO14443A
   Goal: Continuously poll for ISO14443A cards. Print UID when a card is detected,
-        blink D2 while the card is present, and keep D2 off when no card is found.
+        blink the status LED while the card is present, and keep it off when no card is found.
 */
 
 #include <Arduino.h>
@@ -34,7 +34,7 @@ constexpr int kPinMiso = 10;
 constexpr int kPinMosi = 3;
 constexpr int kPinSs = 7;
 constexpr int kPinIrq = 6;
-constexpr int kPinLed = 12;
+constexpr int kPinLed = 13;
 #else
 // Classic ESP32 default SPI wiring. Edit these values to match your board.
 constexpr uint8_t kSpiBus = VSPI;
@@ -192,7 +192,7 @@ void setup()
   Serial.print(kPinSs);
   Serial.print(" IRQ=");
   Serial.print(kPinIrq);
-  Serial.print(" D2/LED=");
+  Serial.print(" LED=");
   Serial.println(kPinLed);
 
   ReturnCode err = gNfc.rfalNfcInitialize();

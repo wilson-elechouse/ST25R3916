@@ -215,3 +215,23 @@
 - AWS register readback: `OVERSHOOT_CONF1=0x40`, `OVERSHOOT_CONF2=0x03`, `UNDERSHOOT_CONF1=0x40`, `UNDERSHOOT_CONF2=0x03`
 - Observed repeated output: `S70 UID: 3B 58 C0 38  ATQA: 02 00  SAK: 18`
 - The example performs no authentication, no block reads, and no card writes
+
+## ESP32-S3 ST25R3916B low-power IRQ UID validation snapshot
+
+- Date: `2026-07-08`
+- Board: ESP32-S3 native USB board on `COM10`
+- Arduino target: `esp32:esp32:esp32s3`
+- Arduino-ESP32 core: `3.3.8`
+- Board options used for the successful hardware upload/test: `FlashSize=4M`, `PSRAM=disabled`, `USBMode=hwcdc`, `CDCOnBoot=cdc`, `UploadMode=default`, `FlashMode=qio`, `PartitionScheme=default`
+- Upload and serial monitor both used `COM10` through the native USB serial/JTAG interface.
+- Reader board used in this validation run: ST25R3916B
+- SPI wiring: `SCK=GPIO12`, `MISO=GPIO13`, `MOSI=GPIO11`, `SS=GPIO10`, `IRQ=GPIO4`
+- `ESP32_SPI_low_power_irq_uid` compiled and uploaded successfully.
+- Active one-shot UID read validated with the card already on the antenna.
+- Observed card type: `ISO14443A`
+- Observed UID: `3B 58 C0 38`
+- Observed ATQA: `02 00`
+- Observed SAK: `0x18`
+- Observed one-shot UID read time: about `165-166 ms`
+- The `A` command entered ST25R3916B Wake-up mode and ignored a non-wakeup IRQ while `rfalWakeUpModeHasWoke()` was still pending.
+- Complete approach-trigger validation requires the card to be removed before Wake-up calibration and then placed back near the antenna.

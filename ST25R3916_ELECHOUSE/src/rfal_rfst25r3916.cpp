@@ -127,6 +127,9 @@ ReturnCode RfalRfST25R3916Class::rfalInitialize(void)
   /* Transceive set to IDLE */
   gRFAL.TxRx.lastState     = RFAL_TXRX_STATE_IDLE;
   gRFAL.TxRx.state         = RFAL_TXRX_STATE_IDLE;
+  gRFAL.Lm.state           = RFAL_LM_STATE_NOT_INIT;
+  gRFAL.Lm.brDetected      = RFAL_BR_KEEP;
+  gRFAL.Lm.iniFlag         = false;
 
   /* Disable all timings */
   gRFAL.timings.FDTListen  = RFAL_TIMING_NONE;
@@ -1067,6 +1070,10 @@ void RfalRfST25R3916Class::rfalWorker(void)
       rfalRunTransceiveWorker();
       break;
 
+    case RFAL_STATE_LM:
+      rfalRunListenModeWorker();
+      break;
+
     case RFAL_STATE_WUM:
       rfalRunWakeUpModeWorker();
       break;
@@ -1348,7 +1355,10 @@ void RfalRfST25R3916Class::rfalTransceiveTx(void)
       /*******************************************************************************/
       /* If we're in Passive Listen mode ensure that the external field is still On  */
       if (rfalIsModePassiveListen(gRFAL.mode)) {
-        if (!rfalIsExtFieldOn()) {
+        if (!rfalIsExtFieldOn() &&
+            gRFAL.Lm.state != RFAL_LM_STATE_CARDEMU_4A &&
+            gRFAL.Lm.state != RFAL_LM_STATE_ACTIVE_A &&
+            gRFAL.Lm.state != RFAL_LM_STATE_ACTIVE_Ax) {
           gRFAL.TxRx.status = ERR_LINK_LOSS;
           gRFAL.TxRx.state  = RFAL_TXRX_STATE_TX_FAIL;
           break;
@@ -1543,6 +1553,9 @@ void RfalRfST25R3916Class::rfalTransceiveRx(void)
 
       /* Only raise Link Loss if EOF is detected with no Rx Start */
       if (((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) && ((irqs & ST25R3916_IRQ_MASK_RXS) == 0U)) {
+        if (gRFAL.Lm.state == RFAL_LM_STATE_CARDEMU_4A) {
+          break;
+        }
         /* In AP2P a Field On has already occurred - treat this as timeout | mute */
         gRFAL.TxRx.status = (rfalIsModeActiveComm(gRFAL.mode) ? ERR_TIMEOUT : ERR_LINK_LOSS);
         gRFAL.TxRx.state  = RFAL_TXRX_STATE_RX_FAIL;
@@ -1677,7 +1690,9 @@ void RfalRfST25R3916Class::rfalTransceiveRx(void)
         /* Check if there's a specific error handling for this */
         rfalErrorHandling();
         break;
-      } else if (rfalIsModePassiveListen(gRFAL.mode) && ((irqs & ST25R3916_IRQ_MASK_EOF) != 0U)) {
+      } else if (rfalIsModePassiveListen(gRFAL.mode) &&
+                 ((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) &&
+                 (gRFAL.Lm.state != RFAL_LM_STATE_CARDEMU_4A)) {
         gRFAL.TxRx.status = ERR_LINK_LOSS;
         gRFAL.TxRx.state  = RFAL_TXRX_STATE_RX_FAIL;
         break;
@@ -2391,45 +2406,532 @@ bool RfalRfST25R3916Class::rfalIsExtFieldOn(void)
 /*******************************************************************************/
 ReturnCode RfalRfST25R3916Class::rfalListenStart(uint32_t lmMask, const rfalLmConfPA *confA, const rfalLmConfPB *confB, const rfalLmConfPF *confF, uint8_t *rxBuf, uint16_t rxBufLen, uint16_t *rxLen)
 {
-  (void)lmMask;
-  (void)confA;
   (void)confB;
   (void)confF;
-  (void)rxBuf;
-  (void)rxBufLen;
-  (void)rxLen;
-  return ERR_NOTSUPP;
+  t_rfalPTMem PTMem;
+  uint8_t    *pPTMem;
+  uint8_t     autoResp;
+
+  if (gRFAL.state < RFAL_STATE_INIT) {
+    return ERR_WRONG_STATE;
+  }
+
+  if ((lmMask & ~RFAL_LM_MASK_NFCA) != 0U) {
+    return ERR_NOTSUPP;
+  }
+
+  if (((lmMask & RFAL_LM_MASK_NFCA) == 0U) || (confA == NULL) || (rxBuf == NULL) || (rxLen == NULL)) {
+    return ERR_PARAM;
+  }
+
+  gRFAL.Lm.state  = RFAL_LM_STATE_NOT_INIT;
+  gRFAL.Lm.mdIrqs = ST25R3916_IRQ_MASK_NONE;
+  gRFAL.Lm.mdReg  = (ST25R3916_REG_MODE_targ_init | ST25R3916_REG_MODE_om_nfc | ST25R3916_REG_MODE_nfc_ar_off);
+
+  autoResp = (ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a |
+              ST25R3916_REG_PASSIVE_TARGET_d_212_424_1r |
+              ST25R3916_REG_PASSIVE_TARGET_d_ac_ap2p);
+
+  pPTMem = (uint8_t *)PTMem.PTMem_A;
+
+  switch (confA->nfcidLen) {
+    case RFAL_LM_NFCID_LEN_04:
+      st25r3916ChangeRegisterBits(ST25R3916_REG_AUX, ST25R3916_REG_AUX_nfc_id_mask, ST25R3916_REG_AUX_nfc_id_4bytes);
+      break;
+
+    case RFAL_LM_NFCID_LEN_07:
+      st25r3916ChangeRegisterBits(ST25R3916_REG_AUX, ST25R3916_REG_AUX_nfc_id_mask, ST25R3916_REG_AUX_nfc_id_7bytes);
+      break;
+
+    default:
+      return ERR_PARAM;
+  }
+
+  ST_MEMCPY(pPTMem, confA->nfcid, RFAL_NFCID1_TRIPLE_LEN);
+  pPTMem = &pPTMem[RFAL_NFCID1_TRIPLE_LEN];
+
+  ST_MEMCPY(pPTMem, confA->SENS_RES, RFAL_LM_SENS_RES_LEN);
+  pPTMem = &pPTMem[RFAL_LM_SENS_RES_LEN];
+
+  *(pPTMem++) = ((confA->nfcidLen == RFAL_LM_NFCID_LEN_04) ? (confA->SEL_RES & ~RFAL_LM_NFCID_INCOMPLETE) : (confA->SEL_RES | RFAL_LM_NFCID_INCOMPLETE));
+  *(pPTMem++) = (confA->SEL_RES & ~RFAL_LM_NFCID_INCOMPLETE);
+  *(pPTMem++) = (confA->SEL_RES & ~RFAL_LM_NFCID_INCOMPLETE);
+
+  st25r3916WritePTMem(PTMem.PTMem_A, ST25R3916_PTM_A_LEN);
+
+  autoResp &= ~ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a;
+
+  gRFAL.Lm.mdReg  |= (ST25R3916_REG_MODE_targ_targ |
+                      ST25R3916_REG_MODE_om3 |
+                      ST25R3916_REG_MODE_om0 |
+                      ST25R3916_REG_MODE_nfc_ar_off);
+  gRFAL.Lm.mdIrqs |= (ST25R3916_IRQ_MASK_WU_A |
+                      ST25R3916_IRQ_MASK_WU_A_X |
+                      ST25R3916_IRQ_MASK_RXE_PTA);
+
+  gRFAL.state     = RFAL_STATE_LM;
+  gRFAL.Lm.mdMask = lmMask;
+
+  gRFAL.Lm.rxBuf    = rxBuf;
+  gRFAL.Lm.rxBufLen = rxBufLen;
+  gRFAL.Lm.rxLen    = rxLen;
+  *gRFAL.Lm.rxLen   = 0;
+  gRFAL.Lm.dataFlag = false;
+  gRFAL.Lm.iniFlag  = true;
+
+  st25r3916ChangeRegisterBits(ST25R3916_REG_PASSIVE_TARGET,
+                              (ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a |
+                               ST25R3916_REG_PASSIVE_TARGET_d_212_424_1r |
+                               ST25R3916_REG_PASSIVE_TARGET_d_ac_ap2p),
+                              autoResp);
+
+  st25r3916ChangeRegisterBits(ST25R3916_REG_TIMER_EMV_CONTROL,
+                              ST25R3916_REG_TIMER_EMV_CONTROL_gptc_mask,
+                              ST25R3916_REG_TIMER_EMV_CONTROL_gptc_no_trigger);
+  st25r3916SetRegisterBits(ST25R3916_REG_TIMER_EMV_CONTROL, ST25R3916_REG_TIMER_EMV_CONTROL_mrt_step_512);
+  st25r3916WriteRegister(ST25R3916_REG_MASK_RX_TIMER, (uint8_t)rfalConv1fcTo512fc(RFAL_LM_GT));
+
+  st25r3916ClrRegisterBits(ST25R3916_REG_ISO14443A_NFC,
+                           (ST25R3916_REG_ISO14443A_NFC_no_tx_par |
+                            ST25R3916_REG_ISO14443A_NFC_no_rx_par |
+                            ST25R3916_REG_ISO14443A_NFC_nfc_f0));
+
+  rfalSetAnalogConfig((RFAL_ANALOG_CONFIG_TECH_CHIP | RFAL_ANALOG_CONFIG_CHIP_LISTEN_ON));
+
+  return rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
 }
 
 /*******************************************************************************/
 ReturnCode RfalRfST25R3916Class::rfalListenSleepStart(rfalLmState sleepSt, uint8_t *rxBuf, uint16_t rxBufLen, uint16_t *rxLen)
 {
-  (void)sleepSt;
-  (void)rxBuf;
-  (void)rxBufLen;
-  (void)rxLen;
-  return ERR_NOTSUPP;
+  if (gRFAL.state < RFAL_STATE_INIT) {
+    return ERR_WRONG_STATE;
+  }
+
+  if ((rxBuf == NULL) || (rxLen == NULL)) {
+    return ERR_PARAM;
+  }
+
+  switch (sleepSt) {
+    case RFAL_LM_STATE_SLEEP_A:
+      st25r3916ClrRegisterBits(ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
+      st25r3916ExecuteCommand(ST25R3916_CMD_GOTO_SLEEP);
+      st25r3916ChangeRegisterBits(ST25R3916_REG_MODE,
+                                  (ST25R3916_REG_MODE_targ | ST25R3916_REG_MODE_om_mask | ST25R3916_REG_MODE_nfc_ar_mask),
+                                  (ST25R3916_REG_MODE_targ_targ | ST25R3916_REG_MODE_om3 | ST25R3916_REG_MODE_om0 | ST25R3916_REG_MODE_nfc_ar_off));
+      break;
+
+    default:
+      return ERR_PARAM;
+  }
+
+  st25r3916ClrRegisterBits(ST25R3916_REG_ISO14443A_NFC, ST25R3916_REG_ISO14443A_NFC_nfc_f0);
+  st25r3916ExecuteCommand(ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+
+  st25r3916ClearAndEnableInterrupts((ST25R3916_IRQ_MASK_NFCT |
+                                     ST25R3916_IRQ_MASK_RXS |
+                                     ST25R3916_IRQ_MASK_CRC |
+                                     ST25R3916_IRQ_MASK_ERR1 |
+                                     ST25R3916_IRQ_MASK_ERR2 |
+                                     ST25R3916_IRQ_MASK_PAR |
+                                     ST25R3916_IRQ_MASK_EON |
+                                     ST25R3916_IRQ_MASK_EOF |
+                                     gRFAL.Lm.mdIrqs));
+
+  if (!rfalIsExtFieldOn()) {
+    rfalListenStop();
+    return ERR_LINK_LOSS;
+  }
+
+  gRFAL.Lm.state    = sleepSt;
+  gRFAL.state       = RFAL_STATE_LM;
+  gRFAL.Lm.rxBuf    = rxBuf;
+  gRFAL.Lm.rxBufLen = rxBufLen;
+  gRFAL.Lm.rxLen    = rxLen;
+  *gRFAL.Lm.rxLen   = 0;
+  gRFAL.Lm.dataFlag = false;
+
+  return ERR_NONE;
 }
 
 /*******************************************************************************/
 ReturnCode RfalRfST25R3916Class::rfalListenStop(void)
 {
-  return ERR_NOTSUPP;
+  if (gRFAL.state < RFAL_STATE_INIT) {
+    return ERR_WRONG_STATE;
+  }
+
+  gRFAL.Lm.state = RFAL_LM_STATE_NOT_INIT;
+  gRFAL.Lm.dataFlag = false;
+
+  rfalCheckDisableObsMode();
+  st25r3916OscOn();
+  rfalFieldOff();
+
+  st25r3916SetRegisterBits(ST25R3916_REG_PASSIVE_TARGET,
+                           (ST25R3916_REG_PASSIVE_TARGET_d_212_424_1r |
+                            ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a |
+                            ST25R3916_REG_PASSIVE_TARGET_d_ac_ap2p));
+  st25r3916WriteRegister(ST25R3916_REG_MODE,
+                         (ST25R3916_REG_MODE_om_iso14443a |
+                          ST25R3916_REG_MODE_tr_am_ook |
+                          ST25R3916_REG_MODE_nfc_ar_off));
+
+  st25r3916DisableInterrupts((ST25R3916_IRQ_MASK_RXE_PTA |
+                              ST25R3916_IRQ_MASK_WU_F |
+                              ST25R3916_IRQ_MASK_WU_A |
+                              ST25R3916_IRQ_MASK_WU_A_X |
+                              ST25R3916_IRQ_MASK_RFU2 |
+                              ST25R3916_IRQ_MASK_OSC));
+  st25r3916GetInterrupt((ST25R3916_IRQ_MASK_RXE_PTA |
+                         ST25R3916_IRQ_MASK_WU_F |
+                         ST25R3916_IRQ_MASK_WU_A |
+                         ST25R3916_IRQ_MASK_WU_A_X |
+                         ST25R3916_IRQ_MASK_RFU2 |
+                         ST25R3916_IRQ_MASK_TXE));
+
+  rfalSetAnalogConfig((RFAL_ANALOG_CONFIG_TECH_CHIP | RFAL_ANALOG_CONFIG_CHIP_LISTEN_OFF));
+
+  gRFAL.state = RFAL_STATE_INIT;
+  gRFAL.mode  = RFAL_MODE_NONE;
+
+  return ERR_NONE;
 }
 
 /*******************************************************************************/
 rfalLmState RfalRfST25R3916Class::rfalListenGetState(bool *dataFlag, rfalBitRate *lastBR)
 {
-  (void)dataFlag;
-  (void)lastBR;
-  return RFAL_LM_STATE_NOT_INIT;
+  if (lastBR != NULL) {
+    *lastBR = gRFAL.Lm.brDetected;
+  }
+
+  if (dataFlag != NULL) {
+    *dataFlag = gRFAL.Lm.dataFlag;
+  }
+
+  return gRFAL.Lm.state;
 }
 
 /*******************************************************************************/
 ReturnCode RfalRfST25R3916Class::rfalListenSetState(rfalLmState newSt)
 {
-  (void)newSt;
-  return ERR_NOTSUPP;
+  ReturnCode  ret;
+  rfalLmState newState;
+  bool        reSetState;
+
+  if (gRFAL.state < RFAL_STATE_INIT) {
+    return ERR_WRONG_STATE;
+  }
+
+  gRFAL.Lm.dataFlag = false;
+  newState          = newSt;
+  ret               = ERR_NONE;
+
+  do {
+    reSetState = false;
+
+    switch (newState) {
+      case RFAL_LM_STATE_POWER_OFF:
+        st25r3916SetRegisterBits(ST25R3916_REG_OP_CONTROL, ST25R3916_REG_OP_CONTROL_rx_en);
+        st25r3916ExecuteCommand(ST25R3916_CMD_STOP);
+
+        if ((gRFAL.Lm.mdMask & RFAL_LM_MASK_NFCA) != 0U) {
+          st25r3916ClrRegisterBits(ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
+          st25r3916ExecuteCommand(ST25R3916_CMD_GOTO_SENSE);
+        }
+
+        st25r3916ClrRegisterBits(ST25R3916_REG_ISO14443A_NFC, ST25R3916_REG_ISO14443A_NFC_nfc_f0);
+        st25r3916DisableInterrupts(ST25R3916_IRQ_MASK_ALL);
+        st25r3916ClearAndEnableInterrupts((ST25R3916_IRQ_MASK_NFCT |
+                                           ST25R3916_IRQ_MASK_RXS |
+                                           ST25R3916_IRQ_MASK_CRC |
+                                           ST25R3916_IRQ_MASK_ERR1 |
+                                           ST25R3916_IRQ_MASK_OSC |
+                                           ST25R3916_IRQ_MASK_ERR2 |
+                                           ST25R3916_IRQ_MASK_PAR |
+                                           ST25R3916_IRQ_MASK_EON |
+                                           ST25R3916_IRQ_MASK_EOF |
+                                           gRFAL.Lm.mdIrqs));
+
+        gRFAL.Lm.brDetected = RFAL_BR_KEEP;
+
+        st25r3916ChangeRegisterBits(ST25R3916_REG_MODE,
+                                    (ST25R3916_REG_MODE_targ | ST25R3916_REG_MODE_om_mask | ST25R3916_REG_MODE_nfc_ar_mask),
+                                    (uint8_t)gRFAL.Lm.mdReg);
+
+        if (rfalIsExtFieldOn()) {
+          reSetState = true;
+          newState   = RFAL_LM_STATE_IDLE;
+        } else {
+          st25r3916ClrRegisterBits(ST25R3916_REG_OP_CONTROL,
+                                   (ST25R3916_REG_OP_CONTROL_tx_en |
+                                    ST25R3916_REG_OP_CONTROL_rx_en |
+                                    ST25R3916_REG_OP_CONTROL_en));
+        }
+        break;
+
+      case RFAL_LM_STATE_IDLE:
+        if (!st25r3916CheckReg(ST25R3916_REG_OP_CONTROL, ST25R3916_REG_OP_CONTROL_en, ST25R3916_REG_OP_CONTROL_en)) {
+          st25r3916SetRegisterBits(ST25R3916_REG_OP_CONTROL, (ST25R3916_REG_OP_CONTROL_en | ST25R3916_REG_OP_CONTROL_rx_en));
+
+          if (!st25r3916CheckReg(ST25R3916_REG_AUX_DISPLAY, ST25R3916_REG_AUX_DISPLAY_osc_ok, ST25R3916_REG_AUX_DISPLAY_osc_ok)) {
+            if (st25r3916WaitForInterruptsTimed(ST25R3916_IRQ_MASK_OSC, 10U) == 0U) {
+              ret = ERR_IO;
+              break;
+            }
+          }
+        } else {
+          st25r3916GetInterrupt(ST25R3916_IRQ_MASK_OSC);
+        }
+
+        if (gRFAL.Lm.state == RFAL_LM_STATE_ACTIVE_A) {
+          st25r3916ClrRegisterBits(ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
+          st25r3916ExecuteCommand(ST25R3916_CMD_GOTO_SENSE);
+        }
+
+        st25r3916ExecuteCommand(ST25R3916_CMD_CLEAR_FIFO);
+        st25r3916ExecuteCommand(ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+        rfalCheckEnableObsModeRx();
+        break;
+
+      case RFAL_LM_STATE_READY_Ax:
+      case RFAL_LM_STATE_READY_A:
+        st25r3916SetBitrate((uint8_t)gRFAL.Lm.brDetected, (uint8_t)gRFAL.Lm.brDetected);
+        st25r3916SetRegisterBits(ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_212_424_1r);
+        ret = rfalSetMode(RFAL_MODE_LISTEN_NFCA, gRFAL.Lm.brDetected, gRFAL.Lm.brDetected);
+        gRFAL.state = RFAL_STATE_LM;
+        break;
+
+      case RFAL_LM_STATE_ACTIVE_Ax:
+      case RFAL_LM_STATE_ACTIVE_A:
+        st25r3916SetRegisterBits(ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
+        st25r3916GetInterrupt((ST25R3916_IRQ_MASK_PAR |
+                               ST25R3916_IRQ_MASK_CRC |
+                               ST25R3916_IRQ_MASK_ERR2 |
+                               ST25R3916_IRQ_MASK_ERR1));
+        st25r3916EnableInterrupts(ST25R3916_IRQ_MASK_RXE);
+        break;
+
+      case RFAL_LM_STATE_SLEEP_A:
+      case RFAL_LM_STATE_SLEEP_B:
+      case RFAL_LM_STATE_SLEEP_AF:
+        return ERR_REQUEST;
+
+      case RFAL_LM_STATE_CARDEMU_4A:
+      case RFAL_LM_STATE_TARGET_A:
+        break;
+
+      default:
+        return ERR_WRONG_STATE;
+    }
+  } while (reSetState);
+
+  if (ret == ERR_NONE) {
+    gRFAL.Lm.state = newState;
+  }
+
+  return ret;
+}
+
+/*******************************************************************************/
+ReturnCode RfalRfST25R3916Class::rfalRunListenModeWorker(void)
+{
+  volatile uint32_t irqs;
+  uint8_t           tmp;
+
+  if (gRFAL.state != RFAL_STATE_LM) {
+    return ERR_WRONG_STATE;
+  }
+
+  switch (gRFAL.Lm.state) {
+    case RFAL_LM_STATE_POWER_OFF:
+      irqs = st25r3916GetInterrupt(ST25R3916_IRQ_MASK_EON);
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_EON) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_IDLE);
+      } else {
+        break;
+      }
+    /* fall through */
+
+    case RFAL_LM_STATE_IDLE:
+      irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_NFCT |
+                                    ST25R3916_IRQ_MASK_RXE |
+                                    ST25R3916_IRQ_MASK_EOF |
+                                    ST25R3916_IRQ_MASK_RXE_PTA));
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_NFCT) != 0U) {
+        uint8_t newBr;
+        st25r3916ReadRegister(ST25R3916_REG_NFCIP1_BIT_RATE, &newBr);
+        newBr >>= ST25R3916_REG_NFCIP1_BIT_RATE_nfc_rate_shift;
+
+        if (newBr > ST25R3916_REG_BIT_RATE_rxrate_424) {
+          newBr = ST25R3916_REG_BIT_RATE_rxrate_424;
+        }
+
+        gRFAL.Lm.brDetected = (rfalBitRate)newBr;
+      }
+
+      if (((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) && (!gRFAL.Lm.dataFlag)) {
+        rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
+      } else if (((irqs & ST25R3916_IRQ_MASK_RXE) != 0U) && (gRFAL.Lm.brDetected != RFAL_BR_KEEP)) {
+        irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_RXE |
+                                      ST25R3916_IRQ_MASK_EOF |
+                                      ST25R3916_IRQ_MASK_CRC |
+                                      ST25R3916_IRQ_MASK_PAR |
+                                      ST25R3916_IRQ_MASK_ERR2 |
+                                      ST25R3916_IRQ_MASK_ERR1));
+
+        if (((irqs & ST25R3916_IRQ_MASK_CRC) != 0U) ||
+            ((irqs & ST25R3916_IRQ_MASK_PAR) != 0U) ||
+            ((irqs & ST25R3916_IRQ_MASK_ERR1) != 0U)) {
+          st25r3916ExecuteCommand(ST25R3916_CMD_CLEAR_FIFO);
+          st25r3916ExecuteCommand(ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+          st25r3916TxOff();
+          break;
+        }
+
+        *gRFAL.Lm.rxLen = st25r3916GetNumFIFOBytes();
+        st25r3916ReadFifo(gRFAL.Lm.rxBuf, MIN(*gRFAL.Lm.rxLen, rfalConvBitsToBytes(gRFAL.Lm.rxBufLen)));
+
+        *gRFAL.Lm.rxLen -= ((*gRFAL.Lm.rxLen > RFAL_CRC_LEN) ? RFAL_CRC_LEN : *gRFAL.Lm.rxLen);
+        *gRFAL.Lm.rxLen  = (uint16_t)rfalConvBytesToBits(*gRFAL.Lm.rxLen);
+        gRFAL.Lm.dataFlag = true;
+
+        rfalCheckDisableObsMode();
+      } else if (((irqs & ST25R3916_IRQ_MASK_RXE_PTA) != 0U) && (gRFAL.Lm.brDetected != RFAL_BR_KEEP)) {
+        if (((gRFAL.Lm.mdMask & RFAL_LM_MASK_NFCA) != 0U) && (gRFAL.Lm.brDetected == RFAL_BR_106)) {
+          st25r3916ReadRegister(ST25R3916_REG_PASSIVE_TARGET_STATUS, &tmp);
+          if (tmp > ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_idle) {
+            rfalListenSetState(RFAL_LM_STATE_READY_A);
+          }
+        }
+      } else {
+        /* MISRA 15.7 */
+      }
+      break;
+
+    case RFAL_LM_STATE_READY_A:
+      irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_WU_A));
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
+      } else if ((irqs & ST25R3916_IRQ_MASK_WU_A) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_ACTIVE_A);
+      } else {
+        /* MISRA 15.7 */
+      }
+      break;
+
+    case RFAL_LM_STATE_READY_Ax:
+      irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_WU_A_X));
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
+      } else if ((irqs & ST25R3916_IRQ_MASK_WU_A_X) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_ACTIVE_Ax);
+      } else {
+        /* MISRA 15.7 */
+      }
+      break;
+
+    case RFAL_LM_STATE_ACTIVE_A:
+    case RFAL_LM_STATE_ACTIVE_Ax:
+      irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_RXE | ST25R3916_IRQ_MASK_EOF));
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) {
+        rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
+      } else if ((irqs & ST25R3916_IRQ_MASK_RXE) != 0U) {
+        irqs |= st25r3916GetInterrupt((ST25R3916_IRQ_MASK_PAR |
+                                       ST25R3916_IRQ_MASK_CRC |
+                                       ST25R3916_IRQ_MASK_ERR2 |
+                                       ST25R3916_IRQ_MASK_ERR1));
+        *gRFAL.Lm.rxLen = st25r3916GetNumFIFOBytes();
+
+        if (((irqs & ST25R3916_IRQ_MASK_CRC) != 0U) ||
+            ((irqs & ST25R3916_IRQ_MASK_ERR1) != 0U) ||
+            ((irqs & ST25R3916_IRQ_MASK_PAR) != 0U) ||
+            (*gRFAL.Lm.rxLen <= RFAL_CRC_LEN)) {
+          *gRFAL.Lm.rxLen = 0;
+          st25r3916ExecuteCommand(ST25R3916_CMD_CLEAR_FIFO);
+          st25r3916ExecuteCommand(ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+
+          if (gRFAL.Lm.state == RFAL_LM_STATE_ACTIVE_Ax) {
+            rfalListenSleepStart(RFAL_LM_STATE_SLEEP_A, gRFAL.Lm.rxBuf, gRFAL.Lm.rxBufLen, gRFAL.Lm.rxLen);
+          } else {
+            rfalListenSetState(RFAL_LM_STATE_IDLE);
+          }
+
+          st25r3916DisableInterrupts(ST25R3916_IRQ_MASK_RXE);
+          break;
+        }
+
+        *gRFAL.Lm.rxLen -= RFAL_CRC_LEN;
+        st25r3916ReadFifo(gRFAL.Lm.rxBuf, MIN(*gRFAL.Lm.rxLen, rfalConvBitsToBytes(gRFAL.Lm.rxBufLen)));
+        *gRFAL.Lm.rxLen  = (uint16_t)rfalConvBytesToBits(*gRFAL.Lm.rxLen);
+        gRFAL.Lm.dataFlag = true;
+      } else {
+        /* MISRA 15.7 */
+      }
+      break;
+
+    case RFAL_LM_STATE_SLEEP_A:
+      irqs = st25r3916GetInterrupt((ST25R3916_IRQ_MASK_NFCT |
+                                    ST25R3916_IRQ_MASK_RXE |
+                                    ST25R3916_IRQ_MASK_EOF |
+                                    ST25R3916_IRQ_MASK_RXE_PTA));
+      if (irqs == ST25R3916_IRQ_MASK_NONE) {
+        break;
+      }
+
+      if ((irqs & ST25R3916_IRQ_MASK_NFCT) != 0U) {
+        uint8_t newBr;
+        st25r3916ReadRegister(ST25R3916_REG_NFCIP1_BIT_RATE, &newBr);
+        newBr >>= ST25R3916_REG_NFCIP1_BIT_RATE_nfc_rate_shift;
+
+        if (newBr > ST25R3916_REG_BIT_RATE_rxrate_424) {
+          newBr = ST25R3916_REG_BIT_RATE_rxrate_424;
+        }
+
+        gRFAL.Lm.brDetected = (rfalBitRate)newBr;
+      }
+
+      if (((irqs & ST25R3916_IRQ_MASK_EOF) != 0U) && (!gRFAL.Lm.dataFlag)) {
+        rfalListenSetState(RFAL_LM_STATE_POWER_OFF);
+      } else if (((irqs & ST25R3916_IRQ_MASK_RXE_PTA) != 0U) && (gRFAL.Lm.brDetected == RFAL_BR_106)) {
+        st25r3916ReadRegister(ST25R3916_REG_PASSIVE_TARGET_STATUS, &tmp);
+        if (tmp > ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt) {
+          rfalListenSetState(RFAL_LM_STATE_READY_Ax);
+        }
+      } else {
+        /* MISRA 15.7 */
+      }
+      break;
+
+    case RFAL_LM_STATE_CARDEMU_4A:
+    case RFAL_LM_STATE_TARGET_A:
+      break;
+
+    default:
+      return ERR_WRONG_STATE;
+  }
+
+  return ERR_NONE;
 }
 
 
