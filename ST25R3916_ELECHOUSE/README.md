@@ -102,6 +102,8 @@ I2C examples under `examples/I2C/`:
 - `ESP32_I2C_icode_slix2_read_write_test`
 - `ESP32_I2C_ndef_write_read_restore`
 - `ESP32_I2C_iso14443b_ndef_write_test`
+- `ESP32S3_I2C_multi_protocol_write_read_led`
+  - Destructive multi-protocol production-test loop for ESP32-S3 SuperMini and ST25R3916B Mini: S50/S70, NTAG213/Type 2, ISO15693, and writable ISO14443B Type 4 NDEF. It reports every stage at 115200 baud and uses the board's red/blue LEDs for card/pass indication. See the example README before placing a card on the antenna.
 
 ## Notes
 
@@ -122,6 +124,7 @@ I2C examples under `examples/I2C/`:
 - `ESP32_I2C_probe_chip`, `ESP32_I2C_scan_14443A`, `ESP32_I2C_scan_14443AB_15693`, `ESP32_I2C_t2t_write_read_test` (safe rejection path on a `MIFARE Classic` card), `ESP32_I2C_mf1_s70_read_write_test` in default read/auth mode, `ESP32_I2C_mf1_s70_sector_range_dump`, `ESP32_I2C_mf1_s70_serial_tool`, `ESP32_I2C_icode_slix2_read_write_test`, and `ESP32_I2C_iso14443b_ndef_write_test` are hardware-validated on `ESP32 Dev Module`.
 - `ESP32_I2C_probe_chip` and `ESP32_I2C_mf1_s70_read_write_test` read/auth mode are also hardware-validated on `ESP32-C3` with an ST25R3916 I2C board and an S70 card.
 - `ESP32_I2C_card_profile`, `ESP32_I2C_scan_14443AB_15693`, `ESP32_I2C_icode_slix2_read_write_test`, and `ESP32_I2C_ndef_write_read_restore` are also hardware-validated on `ESP32-C3` with the same ST25R3916 I2C board and an `NXP ICODE SLIX2` / `ISO15693` card.
+- `ESP32S3_I2C_multi_protocol_write_read_led` is hardware-validated on ESP32-S3 SuperMini with an ST25R3916B Mini differential-output I2C board and MIFARE Classic S50/S70, ISO15693, and writable ISO14443B Type 4 NDEF cards. Its NTAG213/Type 2 path is compile-validated.
 - SPI tuning and debug macros live in `src/st25r3916_config.h`.
 - Upstream updates are applied selectively; this library is not a mirror of the stm32duino branch.
 - Deprecated or local-only example material is intentionally kept out of this tracked library folder.

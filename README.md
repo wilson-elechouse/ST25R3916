@@ -176,6 +176,8 @@ ESP32-C3 default:
   - Generic NDEF write/read/restore test over I2C for standard writable `Type 2 / Type 4 / Type 5` cards. ESP32-C3 is validated with the current `ISO15693 / Type 5` card.
 - `ESP32_I2C_iso14443b_ndef_write_test`
   - Safe `ISO14443-4B / Type 4B` NDEF write/read/restore test over I2C, hardware-validated on a writable `ISO14443B` card.
+- `ESP32S3_I2C_multi_protocol_write_read_led`
+  - Destructive ESP32-S3 SuperMini production-test loop for S50/S70, NTAG213/Type 2, ISO15693, and writable ISO14443B Type 4 NDEF. The serial console reports each operation and cycle time; the shared-GPIO red/blue LEDs indicate UID detection and a verified write/read pass. See its English or Chinese README before use.
   Path: `ST25R3916_ELECHOUSE/examples/I2C/`
 
 ## Notes
