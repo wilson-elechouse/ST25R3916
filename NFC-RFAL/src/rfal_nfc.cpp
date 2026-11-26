@@ -979,8 +979,9 @@ ReturnCode RfalNfcClass::rfalNfcPollActivation(uint8_t devIt)
       /* Check if device supports  ISO-DEP (ISO14443-4) */
       if ((gNfcDev.devList[devIt].dev.nfcb.sensbRes.protInfo.FsciProType & RFAL_NFCB_SENSB_RES_PROTO_ISO_MASK) != 0U) {
         rfalIsoDepInitialize();
-        /* Perform ISO-DEP (ISO14443-4) activation: RATS and PPS if supported    */
-        EXIT_ON_ERR(err, rfalIsoDepPollBHandleActivation((rfalIsoDepFSxI)RFAL_ISODEP_FSDI_DEFAULT, RFAL_ISODEP_NO_DID, RFAL_BR_424, 0x00, &gNfcDev.devList[devIt].dev.nfcb, NULL, 0, &gNfcDev.devList[devIt].proto.isoDep));
+        /* ATTRIB negotiates the bit rates for the ISO-DEP session. */
+        const rfalBitRate maxBR = gNfcDev.disc.nfcB106Only ? RFAL_BR_106 : RFAL_BR_424;
+        EXIT_ON_ERR(err, rfalIsoDepPollBHandleActivation((rfalIsoDepFSxI)RFAL_ISODEP_FSDI_DEFAULT, RFAL_ISODEP_NO_DID, maxBR, 0x00, &gNfcDev.devList[devIt].dev.nfcb, NULL, 0, &gNfcDev.devList[devIt].proto.isoDep));
 
         gNfcDev.devList[devIt].rfInterface = RFAL_NFC_INTERFACE_ISODEP;       /* NFC-B T4T device activated */
         break;

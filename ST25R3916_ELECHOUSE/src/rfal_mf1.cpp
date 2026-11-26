@@ -240,7 +240,10 @@ bool normalizePackedLength(ReturnCode err,
                            uint16_t expectedBits,
                            uint16_t *normalizedBits)
 {
-  if ((normalizedBits == NULL) || !hasAnyPackedData(packed, packedLen)) {
+  // A received encrypted four-bit ACK/NAK may legitimately be all zero.
+  // writeBlock checks its actual length and decrypts it before accepting ACK.
+  if ((normalizedBits == NULL) ||
+      ((expectedBits != kPackedAckBits) && !hasAnyPackedData(packed, packedLen))) {
     return false;
   }
 
@@ -596,6 +599,7 @@ ReturnCode RfalMf1Class::writeBlock(rfalMf1CryptoState *state, uint8_t blockNo, 
   if (!normalizePackedLength(err, ackPacked, sizeof(ackPacked), kPackedAckBits, &normalizedBits)) {
     return (err == ERR_NONE) ? ERR_PROTO : err;
   }
+  if (ackBits != kPackedAckBits) return ERR_PROTO;
 
   uint8_t ack = 0U;
   err = decryptAckNibble(state, ackPacked, &ack);
@@ -633,6 +637,7 @@ ReturnCode RfalMf1Class::writeBlock(rfalMf1CryptoState *state, uint8_t blockNo, 
   if (!normalizePackedLength(err, ackPacked, sizeof(ackPacked), kPackedAckBits, &normalizedBits)) {
     return (err == ERR_NONE) ? ERR_PROTO : err;
   }
+  if (ackBits != kPackedAckBits) return ERR_PROTO;
 
   ack = 0U;
   err = decryptAckNibble(state, ackPacked, &ack);

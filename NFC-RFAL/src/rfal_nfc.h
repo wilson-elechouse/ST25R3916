@@ -212,6 +212,7 @@ typedef struct {
   bool               wakeupEnabled;                   /*!< Enable Wake-Up mode before polling                    */
   bool               wakeupConfigDefault;             /*!< Wake-Up mode default configuration                    */
   rfalWakeUpConfig   wakeupConfig;                    /*!< Wake-Up mode configuration                            */
+  bool               nfcB106Only = false;             /*!< Restrict NFC-B ISO-DEP activation to 106 kbit/s       */
 } rfalNfcDiscoverParam;
 
 

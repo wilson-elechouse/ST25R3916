@@ -124,6 +124,12 @@ LuatOS ESP32-C3 SPI wiring for `ESP32_SPI_scan_14443A_led`:
   - Serial-command card-current test for no-card polling, repeated UID transactions, card-present average current, and peak-current capture.
   Path: `ST25R3916_ELECHOUSE/examples/SPI/`
 
+### Mini AAT dual-antenna module (V3)
+
+- [V3 write/read test for ESP32-S3 and basic test guide](ST25R3916_ELECHOUSE/examples/I2C/ESP32S3_ST25R3916B_V3_I2C/README.md).
+  The test checks startup AAT on both antenna paths and verifies a random write by reading it back.
+  Use expendable writable tags.
+
 ### Default I2C wiring
 
 Classic ESP32 default:

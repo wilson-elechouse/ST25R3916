@@ -280,6 +280,19 @@ const uint8_t rfalAnalogConfigDefaultSettings[] = {
                    )
 
   /****** Default Analog Configuration for Chip-Specific Poll Common ******/
+#if defined(RFAL_V3_DUAL_AAT)
+  /* V3 application owns the two tuning DACs after chip initialization.
+     Do not overwrite a completed AAT result on each protocol/bitrate change. */
+  , MODE_ENTRY_7_REG((RFAL_ANALOG_CONFIG_TECH_CHIP | RFAL_ANALOG_CONFIG_CHIP_POLL_COMMON)
+                     , ST25R3916_REG_MODE, ST25R3916_REG_MODE_tr_am, ST25R3916_REG_MODE_tr_am_am
+                     , ST25R3916_REG_TX_DRIVER, ST25R3916_REG_TX_DRIVER_am_mod_mask, ST25R3916_REG_TX_DRIVER_am_mod_12percent
+                     , ST25R3916_REG_AUX_MOD, (ST25R3916_REG_AUX_MOD_am_mode | ST25R3916_REG_AUX_MOD_res_am), 0x00
+                     , ST25R3916_REG_OVERSHOOT_CONF1, 0xFF, 0x00
+                     , ST25R3916_REG_OVERSHOOT_CONF2, 0xFF, 0x00
+                     , ST25R3916_REG_UNDERSHOOT_CONF1, 0xFF, 0x00
+                     , ST25R3916_REG_UNDERSHOOT_CONF2, 0xFF, 0x00
+                    )
+#else
   , MODE_ENTRY_9_REG((RFAL_ANALOG_CONFIG_TECH_CHIP | RFAL_ANALOG_CONFIG_CHIP_POLL_COMMON)
                      , ST25R3916_REG_MODE, ST25R3916_REG_MODE_tr_am, ST25R3916_REG_MODE_tr_am_am                                             /* Use AM modulation */
                      , ST25R3916_REG_TX_DRIVER, ST25R3916_REG_TX_DRIVER_am_mod_mask, ST25R3916_REG_TX_DRIVER_am_mod_12percent                /* Set Modulation index */
@@ -291,6 +304,7 @@ const uint8_t rfalAnalogConfigDefaultSettings[] = {
                      , ST25R3916_REG_UNDERSHOOT_CONF1, 0xFF, 0x00                                                                            /* Disable Undershoot Protection */
                      , ST25R3916_REG_UNDERSHOOT_CONF2, 0xFF, 0x00                                                                            /* Disable Undershoot Protection */
                     )
+#endif
 
 
   /****** Default Analog Configuration for Poll NFC-A Rx Common ******/
