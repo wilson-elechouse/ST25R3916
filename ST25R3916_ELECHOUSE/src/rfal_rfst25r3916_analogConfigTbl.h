@@ -280,7 +280,7 @@ const uint8_t rfalAnalogConfigDefaultSettings[] = {
                    )
 
   /****** Default Analog Configuration for Chip-Specific Poll Common ******/
-#if defined(RFAL_V3_DUAL_AAT)
+#if defined(RFAL_DUAL_AAT) || defined(RFAL_V3_DUAL_AAT)
   /* V3 application owns the two tuning DACs after chip initialization.
      Do not overwrite a completed AAT result on each protocol/bitrate change. */
   , MODE_ENTRY_7_REG((RFAL_ANALOG_CONFIG_TECH_CHIP | RFAL_ANALOG_CONFIG_CHIP_POLL_COMMON)

@@ -1,9 +1,10 @@
-/* ST25R3916B Mini AAT V3 dual-antenna write/read test over I2C.
+/* ST25R3916B Mini AAT dual-antenna write/read test over I2C.
    See README.md for the 40 cm antenna wiring and build instructions.
    Automatic testing overwrites data. Use expendable writable tags.
 */
-#if !defined(RFAL_V3_DUAL_AAT) || RFAL_V3_DUAL_AAT != 1
-#error "Build with RFAL_V3_DUAL_AAT=1 as shown in the example README."
+#if (!defined(RFAL_DUAL_AAT) || RFAL_DUAL_AAT != 1) && \
+    (!defined(RFAL_V3_DUAL_AAT) || RFAL_V3_DUAL_AAT != 1)
+#error "Build with RFAL_DUAL_AAT=1 as shown in the example README."
 #endif
 
 #include <Arduino.h>
@@ -513,7 +514,7 @@ void setup() {
   if(!statusLeds.begin()) fatal("LED initialize",ERR_IO);
   if(xTaskCreate(ledService,"write_read_led",3072,nullptr,1,&ledTaskHandle)!=pdPASS) fatal("LED task",ERR_IO);
   leds(false,false);
-  Serial.println("\nST25R3916B V3 / ESP32-S3 Mini / I2C / AAT boot self-test");
+  Serial.println("\nST25R3916B Mini AAT / ESP32-S3 Mini / I2C / AAT boot self-test");
   Serial.printf("SDA=%d SCL=%d IRQ=%d address=0x%02X I2C_HZ=%lu\n",SDA_PIN,SCL_PIN,IRQ_PIN,I2C_ADDRESS,I2C_HZ);
   if(!Wire.begin(SDA_PIN,SCL_PIN,I2C_HZ)) fatal("Wire.begin",ERR_IO);
   Wire.setTimeOut(25);

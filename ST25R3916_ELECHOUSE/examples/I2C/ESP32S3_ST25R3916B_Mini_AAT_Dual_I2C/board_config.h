@@ -17,7 +17,7 @@ constexpr uint8_t HIGH_DRIVE_PRESET = 1;
 constexpr uint8_t CN2_TYPE_B_DRIVE = HIGH_DRIVE_PRESET;
 constexpr uint8_t CN2_TYPE_B_DAC = 144;
 constexpr uint8_t CN2_TYPE_B_AM_CODE = 4; // 12% nominal ASK during write/read on ST25R3916B.
-// V3 has populated AAT capacitors. Retain the analog-table DAC values.
+// The Mini AAT module has populated tuning capacitors. Retain the analog-table DAC values.
 constexpr bool DISABLE_AAT = false;
 constexpr bool AUTO_TUNE_ON_BOOT = true;
 constexpr uint8_t AAT_SELF_TEST_MIN_CHANGE = 4; // Raw ADC counts across the test DAC points.
