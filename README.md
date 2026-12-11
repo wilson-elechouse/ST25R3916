@@ -34,6 +34,10 @@ The current maintenance targets are classic `ESP32 Dev Module`, `ESP32-S3`, and 
 - Upstream changes are pulled selectively as small backports instead of broad version jumps.
 - Compatibility with stm32duino release cadence is not guaranteed.
 
+## ICODE DNA
+
+The in-library ICODE DNA API handles NFC-V tag identification, addressed user-block access, the counter, originality signatures and Type 5 NDEF. See the [ICODE DNA guide](docs/icode_dna.md) for I2C/SPI examples and validation status.
+
 ## Arduino usage
 
 Install both library folders into your Arduino libraries path:
